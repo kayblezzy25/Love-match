@@ -1,0 +1,704 @@
+import { useState, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import type { Match } from '@/types/match';
+import type { AIPrediction } from '@/lib/aiPredictions';
+import { useMatchData } from '@/hooks/useMatchData';
+import {
+  Calendar, Search, Menu, Star, CheckCircle2, ShieldAlert,
+  Radio, Trophy, Clock, Zap, Activity, TrendingUp, X, Heart,
+  Construction, ChevronRight, ArrowLeft, FileText, Shield, Info, RefreshCw,
+} from 'lucide-react';
+
+// ── Splash Screen ──
+function SplashScreen({ onComplete }: { onComplete: () => void }) {
+  useState(() => { const t = setTimeout(onComplete, 3000); return () => clearTimeout(t); });
+  return (
+    <motion.div exit={{ opacity: 0, filter: 'blur(10px)' }} transition={{ duration: 0.8, ease: 'easeInOut' }} className="fixed inset-0 z-[100] flex items-center justify-center bg-[#f5f5f7]">
+      <div className="relative w-full max-w-4xl mx-auto py-24 flex items-center justify-center">
+        <motion.svg width="100%" height="100%" viewBox="0 0 1200 600" initial="hidden" animate="visible" className="absolute inset-0 w-full h-full pointer-events-none">
+          <motion.path d="M 950 90 C 1250 300, 1050 480, 600 520 C 250 520, 150 480, 150 300 C 150 120, 350 80, 600 80 C 850 80, 950 180, 950 180" fill="none" strokeWidth="12" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"
+            initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 0.1 }}
+            transition={{ pathLength: { duration: 2.5, ease: [0.43, 0.13, 0.23, 0.96] as [number, number, number, number] }, opacity: { duration: 0.5 } }} />
+        </motion.svg>
+        <div className="relative text-center z-10">
+          <motion.img src="/logo.png" alt="Magic Analysis" className="w-20 h-20 mx-auto mb-6 rounded-2xl shadow-lg object-cover"
+            initial={{ scale: 0, rotate: -180 }} animate={{ scale: 1, rotate: 0 }} transition={{ duration: 0.8, ease: 'backOut' }} />
+          <motion.h1 className="text-5xl md:text-7xl font-bold text-[#1d1d1f] tracking-tighter" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5, duration: 0.8 }}>Magic Analysis</motion.h1>
+          <motion.p className="text-xl text-[#86868b] mt-4 font-medium" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1, duration: 0.8 }}>Live Scores & AI Predictions</motion.p>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Coming Soon Overlay ──
+function ComingSoonOverlay({ sport }: { sport: string }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 20 }}
+      className="max-w-4xl mx-auto px-4 mt-8"
+    >
+      <div className="bg-white rounded-3xl border border-gray-200 shadow-lg p-12 text-center">
+        <div className="w-20 h-20 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-3xl flex items-center justify-center mx-auto mb-6">
+          <Construction className="w-10 h-10 text-indigo-500" />
+        </div>
+        <h2 className="text-2xl font-bold text-[#1d1d1f] mb-2">{sport} Coming Soon</h2>
+        <p className="text-[#86868b] text-sm max-w-md mx-auto mb-6">
+          We're working hard to bring you live {sport.toLowerCase()} scores and predictions. 
+          Stay tuned for updates!
+        </p>
+        <div className="flex items-center justify-center gap-2 text-xs text-[#86868b]">
+          <Zap className="w-3 h-3 text-amber-500" />
+          <span>Currently available: Football with live forebet data</span>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Search Overlay ──
+function SearchOverlay({ query, onChange, onClose }: { query: string; onChange: (q: string) => void; onClose: () => void }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="fixed inset-x-0 top-0 z-[60] bg-white/95 backdrop-blur-xl border-b border-gray-200 shadow-lg px-4 py-3">
+      <div className="max-w-4xl mx-auto flex items-center gap-3">
+        <Search className="w-5 h-5 text-[#86868b] shrink-0" />
+        <input type="text" value={query} onChange={(e) => onChange(e.target.value)} placeholder="Search teams, leagues..." autoFocus
+          className="flex-1 text-base bg-transparent outline-none text-[#1d1d1f] placeholder:text-[#86868b]" />
+        {query && <button onClick={() => onChange('')} className="text-[#86868b] hover:text-[#1d1d1f] text-sm">Clear</button>}
+        <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full"><X className="w-5 h-5" /></button>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Match Card ──
+function MatchCard({ match, index, aiPrediction, isFav, onToggleFav, onClick }: {
+  match: Match; index: number; aiPrediction?: AIPrediction; isFav: boolean;
+  onToggleFav: (id: string) => void; onClick: () => void;
+}) {
+  const isLive = match.status === 'LIVE' || match.status === 'GOAL_EVENT';
+  const isGoalEvent = match.status === 'GOAL_EVENT';
+  const isHalftime = match.status === 'HALFTIME';
+  const statusColor = isGoalEvent ? 'text-red-500' : isLive ? 'text-green-600' : isHalftime ? 'text-amber-500' : 'text-[#86868b]';
+  const statusLabel = isGoalEvent ? 'GOAL!' : isLive ? `${match.minute}'` : isHalftime ? 'HT' : match.status === 'FINISHED' ? 'FT' : match.time;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.5), duration: 0.35 }}
+      className={`bg-white mb-3 rounded-2xl shadow-[0_2px_12px_rgba(0,0,0,0.04)] border p-4 cursor-pointer transition-all duration-200 hover:shadow-[0_4px_20px_rgba(0,0,0,0.08)] ${isGoalEvent ? 'border-red-400 ring-2 ring-red-100 scale-[1.01]' : 'border-gray-100'}`}>
+      <div className="flex items-center" onClick={onClick}>
+        <div className="flex flex-col items-center justify-center w-14 border-r border-gray-100 pr-3 mr-3 shrink-0">
+          {isLive || isGoalEvent ? (
+            <span className="relative flex h-2.5 w-2.5 mb-1.5"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500" /></span>
+          ) : <Star className="w-4 h-4 text-gray-300 mb-1.5" strokeWidth={1.5} />}
+          <span className="text-[9px] font-bold text-[#1d1d1f] bg-gray-100 px-1.5 py-0.5 rounded w-full text-center truncate">{match.league}</span>
+          <span className={`text-[10px] font-bold mt-1 font-mono ${statusColor}`}>{statusLabel}</span>
+        </div>
+        <div className="flex-1 flex flex-col justify-center min-w-0 pr-3 space-y-1.5">
+          <div className="flex items-center gap-1.5"><span className="text-base leading-none">{match.country}</span><span className="text-[14px] font-semibold text-[#1d1d1f] truncate leading-tight">{match.home}</span></div>
+          <div className="flex items-center gap-1.5"><span className="text-base leading-none opacity-0">{match.country}</span><span className="text-[14px] font-semibold text-[#86868b] truncate leading-tight">{match.away}</span></div>
+        </div>
+        <div className="hidden sm:flex w-28 justify-around text-[#86868b] px-2 font-medium text-[12px] bg-[#f5f5f7] rounded-lg py-1.5 mr-3 shrink-0">
+          <span className={match.prob[0] > 40 ? 'font-bold text-[#1d1d1f]' : ''}>{match.prob[0]}</span>
+          <span className={match.prob[1] > 30 ? 'font-bold text-[#1d1d1f]' : ''}>{match.prob[1]}</span>
+          <span className={match.prob[2] > 40 ? 'font-bold text-[#1d1d1f]' : ''}>{match.prob[2]}</span>
+        </div>
+        <div className="flex items-center space-x-3 shrink-0">
+          <div className="flex flex-col items-center">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-gray-800 to-black flex items-center justify-center font-bold text-white text-[11px] shadow-sm">{match.pred}</div>
+            <span className="text-[10px] font-medium text-[#86868b] mt-0.5">{match.coef}</span>
+          </div>
+          <div className={`w-16 flex flex-col items-center justify-center rounded-xl py-1.5 border ${isGoalEvent ? 'bg-red-50 border-red-200' : isLive ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-100'}`}>
+            <div className={`font-bold text-[13px] whitespace-nowrap font-mono ${isGoalEvent ? 'text-red-600' : isLive ? 'text-green-700' : 'text-[#1d1d1f]'}`}>{match.score}</div>
+            <div className="text-[9px] font-medium text-[#86868b]">{match.htScore}</div>
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-50">
+        {aiPrediction ? (
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-3 h-3 text-indigo-500 shrink-0" />
+            <span className="text-[10px] text-[#86868b]">AI: <span className="font-semibold text-indigo-600">{aiPrediction.winner.toUpperCase()}</span> @ {aiPrediction.confidence}% — {aiPrediction.scorePrediction}</span>
+          </div>
+        ) : <div />}
+        <button onClick={(e) => { e.stopPropagation(); onToggleFav(match.id); }} className={`p-1.5 rounded-full transition-colors ${isFav ? 'text-red-500 bg-red-50' : 'text-gray-300 hover:text-red-400 hover:bg-red-50'}`}>
+          <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+        </button>
+      </div>
+      <AnimatePresence>
+        {isGoalEvent && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mt-2 overflow-hidden">
+            <div className="px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2">
+              <Zap className="w-3 h-3 text-red-500 shrink-0" />
+              <span className="text-[11px] font-semibold text-red-600 truncate">{match.events[match.events.length - 1]?.description || 'GOAL!'}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+// ── Match Detail Modal ──
+function MatchDetailModal({ match, aiPrediction, isFav, onToggleFav, onClose }: {
+  match: Match; aiPrediction?: AIPrediction; isFav: boolean; onToggleFav: () => void; onClose: () => void;
+}) {
+  const isLive = match.status === 'LIVE' || match.status === 'GOAL_EVENT';
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+      <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 25, stiffness: 300 }} className="bg-white w-full max-w-lg max-h-[85vh] rounded-t-3xl sm:rounded-3xl overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-gray-100 px-5 py-4 flex items-center justify-between z-10">
+          <div>
+            <p className="text-[10px] text-[#86868b] font-semibold uppercase tracking-wider">{match.league}</p>
+            <div className="flex items-center gap-2 mt-0.5">
+              {isLive && <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" /></span>}
+              <p className={`text-[13px] font-bold ${isLive ? 'text-green-600' : 'text-[#1d1d1f]'}`}>
+                {match.status === 'LIVE' ? `${match.minute}' Live` : match.status === 'GOAL_EVENT' ? 'GOAL!' : match.status === 'FINISHED' ? 'Full Time' : match.status === 'HALFTIME' ? 'Half Time' : `Kickoff ${match.time}`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={onToggleFav} className={`p-2 rounded-full transition-colors ${isFav ? 'text-red-500 bg-red-50' : 'text-gray-300 hover:text-red-400'}`}><Heart className={`w-5 h-5 ${isFav ? 'fill-current' : ''}`} /></button>
+            <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100"><X className="w-5 h-5 text-[#86868b]" /></button>
+          </div>
+        </div>
+        <div className="px-5 py-6">
+          <div className="flex items-center justify-between">
+            <div className="flex-1 text-center"><p className="text-sm font-bold text-[#1d1d1f]">{match.home}</p><p className="text-[10px] text-[#86868b] mt-1">Home</p></div>
+            <div className="px-5 py-2 bg-gray-100 rounded-2xl border border-gray-200">
+              <span className="font-mono text-3xl font-bold text-[#1d1d1f]">{match.homeScore}</span><span className="font-mono text-xl text-[#86868b] mx-2">-</span><span className="font-mono text-3xl font-bold text-[#1d1d1f]">{match.awayScore}</span>
+            </div>
+            <div className="flex-1 text-center"><p className="text-sm font-bold text-[#1d1d1f]">{match.away}</p><p className="text-[10px] text-[#86868b] mt-1">Away</p></div>
+          </div>
+          <p className="text-center text-[11px] text-[#86868b] mt-3">HT {match.htScore}</p>
+        </div>
+        {aiPrediction && (
+          <div className="mx-5 mb-4 p-4 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-2xl border border-indigo-100">
+            <div className="flex items-center gap-2 mb-2"><Zap className="w-4 h-4 text-indigo-600" /><p className="text-[12px] font-bold text-indigo-900">AI Analysis</p></div>
+            <p className="text-[12px] text-indigo-800 mb-3">{aiPrediction.reasoning}</p>
+            <div className="flex items-center gap-4">
+              <div className="text-center"><p className="text-[10px] text-[#86868b]">Pick</p><p className="text-sm font-bold text-indigo-700">{aiPrediction.winner.toUpperCase()}</p></div>
+              <div className="text-center"><p className="text-[10px] text-[#86868b]">Conf</p><p className="text-sm font-bold text-indigo-700">{aiPrediction.confidence}%</p></div>
+              <div className="text-center"><p className="text-[10px] text-[#86868b]">Score</p><p className="text-sm font-bold text-indigo-700">{aiPrediction.scorePrediction}</p></div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1">
+              {aiPrediction.keyStats.map((stat, i) => <span key={i} className="text-[9px] bg-white/70 px-2 py-0.5 rounded-full text-indigo-700 border border-indigo-100">{stat}</span>)}
+            </div>
+          </div>
+        )}
+        <div className="mx-5 mb-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
+          <p className="text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-3">Probabilities</p>
+          <div className="space-y-2">
+            <ProbBar label={`${match.home} Win`} value={match.prob[0]} color="bg-green-500" />
+            <ProbBar label="Draw" value={match.prob[1]} color="bg-amber-500" />
+            <ProbBar label={`${match.away} Win`} value={match.prob[2]} color="bg-blue-500" />
+          </div>
+          <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200">
+            <span className="text-[11px] text-[#86868b]">Our Pick: <span className="font-bold text-[#1d1d1f]">{match.pred}</span></span>
+            <span className="text-[11px] text-[#86868b]">Odds: <span className="font-bold text-[#1d1d1f]">{match.coef}</span></span>
+          </div>
+        </div>
+        <div className="mx-5 mb-6">
+          <p className="text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-3">Match Events</p>
+          {match.events.length === 0 ? <p className="text-[12px] text-[#86868b] text-center py-4">No events yet</p> : (
+            <div className="space-y-0">
+              {match.events.map((event, idx) => (
+                <div key={event.id} className="flex items-start gap-3 relative">
+                  {idx < match.events.length - 1 && <div className="absolute left-[17px] top-6 w-px h-full bg-gray-200" />}
+                  <div className="flex items-center justify-center w-9 h-9 rounded-full bg-gray-100 border border-gray-200 shrink-0"><span className="font-mono text-[10px] font-bold text-[#1d1d1f]">{event.minute}'</span></div>
+                  <div className="py-1.5 flex-1 min-w-0">
+                    <EventBadge type={event.type} />
+                    <p className="text-[12px] text-[#1d1d1f] mt-0.5">{event.description}</p>
+                    {event.player && <p className="text-[10px] text-[#86868b]">{event.player} ({event.team === 'home' ? match.home : match.away})</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function ProbBar({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-[#86868b] w-20 shrink-0">{label}</span>
+      <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden"><motion.div className={`h-full ${color} rounded-full`} initial={{ width: 0 }} animate={{ width: `${value}%` }} transition={{ duration: 0.8, ease: 'easeOut' }} /></div>
+      <span className="text-[11px] font-bold text-[#1d1d1f] w-8 text-right">{value}%</span>
+    </div>
+  );
+}
+
+function EventBadge({ type }: { type: Match['events'][0]['type'] }) {
+  const c: Record<string, { text: string; cls: string }> = {
+    GOAL: { text: 'GOAL', cls: 'bg-green-100 text-green-700 border-green-200' }, YELLOW_CARD: { text: 'YELLOW', cls: 'bg-amber-100 text-amber-700 border-amber-200' },
+    RED_CARD: { text: 'RED', cls: 'bg-red-100 text-red-700 border-red-200' }, SUBSTITUTION: { text: 'SUB', cls: 'bg-blue-100 text-blue-700 border-blue-200' },
+    CORNER: { text: 'CORNER', cls: 'bg-gray-100 text-gray-600 border-gray-200' }, PENALTY: { text: 'PENALTY', cls: 'bg-purple-100 text-purple-700 border-purple-200' },
+  };
+  const cfg = c[type] || c.CORNER;
+  return <span className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded border ${cfg.cls}`}>{cfg.text}</span>;
+}
+
+// ── Alerts View ──
+function AlertsView({ events }: { events: Array<{ text: string; time: number }> }) {
+  return (
+    <div className="max-w-4xl mx-auto px-4 mt-4">
+      <h2 className="text-2xl font-bold tracking-tight text-[#1d1d1f] mb-1">Alerts</h2>
+      <p className="text-[13px] text-[#86868b] mb-4">Live match notifications</p>
+      {events.length === 0 ? (
+        <div className="text-center py-16"><Zap className="w-12 h-12 text-gray-200 mx-auto mb-3" /><p className="text-[#86868b] text-sm">No alerts yet</p></div>
+      ) : (
+        <div className="space-y-2">
+          {events.map((evt, i) => (
+            <div key={i} className="bg-white rounded-xl border border-gray-100 p-3 flex items-start gap-3">
+              <Zap className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div className="flex-1"><p className="text-[12px] text-[#1d1d1f]">{evt.text}</p><p className="text-[10px] text-[#86868b] mt-0.5">{new Date(evt.time).toLocaleTimeString()}</p></div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Favorites View ──
+function FavoritesView({ matches, aiPredictions, favorites, onToggleFav, onSelect }: {
+  matches: Match[]; aiPredictions: Map<string, AIPrediction>; favorites: Set<string>;
+  onToggleFav: (id: string) => void; onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="max-w-4xl mx-auto px-4 mt-4">
+      <h2 className="text-2xl font-bold tracking-tight text-[#1d1d1f] mb-1">Favorites</h2>
+      <p className="text-[13px] text-[#86868b] mb-4">{matches.length} saved matches</p>
+      {matches.length === 0 ? (
+        <div className="text-center py-16"><Heart className="w-12 h-12 text-gray-200 mx-auto mb-3" /><p className="text-[#86868b] text-sm">No favorites yet. Tap the heart on any match!</p></div>
+      ) : (
+        matches.map((match, i) => (
+          <MatchCard key={match.id} match={match} index={i} aiPrediction={aiPredictions.get(match.id)} isFav={favorites.has(match.id)}
+            onToggleFav={onToggleFav} onClick={() => onSelect(match.id)} />
+        ))
+      )}
+    </div>
+  );
+}
+
+// ── Legal Content ──
+const ABOUT_US_CONTENT = `Welcome to Magic Betting Tips — this content is FREE for all website users. We provide football analysis, match previews, and daily betting insights.
+
+At Magic Betting Tips, we are passionate about the beautiful game. Our team of dedicated analysts studies form, statistics, head-to-head records, and match trends to bring you well-researched predictions for you — we analyze.
+
+Our mission is simple: to help football enthusiasts make more informed decisions by providing clear, transparent, and data-driven tips. We aim to be the resource you come back to every matchday.
+
+We cover a wide range of competitions — from the Premier League and Champions League to leagues across Europe and beyond — so there's always something valuable for you, no matter where your interest lies.
+
+Why trust us?
+We believe in honesty and accountability. Every tip we publish is tracked and recorded, so you always know our real performance — not just the wins.
+
+Join thousands of followers who rely on Magic Betting Tips daily and take your football analysis to the next level.
+
+For informational and entertainment purposes only.`;
+
+const TERMS_CONTENT = `Last updated: April 25, 2026
+
+Welcome to Magic Betting Tips. By accessing or using our website, you agree to be bound by the following Terms of Use. Please read them carefully before using our services.
+
+1. Acceptance of Terms
+By visiting or using our website, you confirm that you have read, understood, and agree to these Terms of Use. If you do not agree, please discontinue use of the website immediately.
+
+2. Informational Purposes Only
+All content published on our website — including match previews, predictions, tips, and analysis — is provided strictly for informational and entertainment purposes only. Nothing on this website constitutes professional betting advice, financial advice, or a guarantee of any outcome. We do not accept responsibility for any losses incurred as a result of acting on information published on this site.
+
+3. Age Restriction
+You must be 18 years of age or older (or the legal gambling age in your jurisdiction, whichever is higher) to use this website. By accessing our site, you confirm that you meet this age requirement. We do not knowingly provide services to minors.
+
+4. Responsible Gambling
+We strongly encourage responsible gambling. Betting involves financial risk, and you should never wager more than you can afford to lose. If you or someone you know is struggling with gambling, please seek help from a recognized responsible gambling organization in your country.
+
+5. Intellectual Property
+All content on our website, including text, graphics, logos, and analysis, is the intellectual property of Magic Betting Tips and may not be copied, reproduced, or distributed without our prior written consent.
+
+6. Third-Party Links
+Our website may contain links to third-party websites, including bookmakers and betting platforms. We are not responsible for the content, policies, or practices of any third-party sites. Visiting such links is entirely at your own risk.
+
+7. Accuracy of Information
+While we strive to provide accurate and up-to-date information, we make no warranties or representations regarding the completeness, reliability, or accuracy of any content on this website. Information may change without notice.
+
+8. Limitation of Liability
+To the fullest extent permitted by law, Magic Betting Tips, its owners, contributors, and affiliates shall not be liable for any direct, indirect, incidental, or consequential damages arising from your use of this website or reliance on any content published herein.
+
+9. Modifications
+We reserve the right to update or modify these Terms of Use at any time without prior notice. Continued use of the website following any changes constitutes your acceptance of the revised terms.
+
+10. Governing Law
+These Terms of Use shall be governed by and construed in accordance with the laws of the jurisdiction in which Magic Betting Tips operates.
+
+11. Contact Us
+If you have any questions about these Terms of Use, please contact us through the contact page on our website.`;
+
+const PRIVACY_CONTENT = `Last updated: April 25, 2026
+
+At Magic Betting Tips, we are committed to protecting your privacy. This Privacy Policy explains how we collect, use, and safeguard your information when you visit our website. Please read it carefully.
+
+1. Information We Collect
+We may collect the following types of information when you use our website:
+• Personal Information: Name, email address, or other details you voluntarily provide (e.g., when subscribing to our newsletter or contacting us).
+• Usage Data: Information about how you interact with our website, including pages visited, time spent, browser type, device type, and IP address.
+• Cookies & Tracking Data: We use cookies and similar tracking technologies to enhance your browsing experience and analyze website traffic.
+
+2. How We Use Your Information
+We use the information we collect for the following purposes:
+• To operate and improve our website and services
+• To send you updates, tips, or newsletters (only if you have opted in)
+• To analyze website traffic and user behavior
+• To respond to your inquiries or support requests
+• To comply with legal obligations
+
+3. Cookies
+Cookies are small files stored on your device that help us improve your experience on our website. You can choose to disable cookies through your browser settings at any time. Please note that disabling cookies may affect the functionality of certain parts of the website.
+
+We may use:
+• Essential Cookies – Required for the website to function properly
+• Analytics Cookies – To understand how visitors interact with our site (e.g., Google Analytics)
+• Marketing Cookies – To deliver relevant content or advertisements
+
+4. Third-Party Services
+We may use trusted third-party services to help operate our website, including analytics providers, advertising networks, and email platforms. These third parties may have access to certain user data solely to perform their functions and are obligated not to disclose or use it for any other purpose.
+
+We are not responsible for the privacy practices of any third-party websites linked from our website.
+
+5. Data Sharing
+We do not sell, trade, or rent your personal information to third parties. We may share data only in the following circumstances:
+• With service providers who assist in running our website
+• When required by law or to protect our legal rights
+• In the event of a business transfer or merger
+
+6. Data Retention
+We retain your personal data only for as long as necessary to fulfill the purposes outlined in this policy or as required by law. You may request deletion of your data at any time by contacting us.
+
+7. Your Rights
+Depending on your location, you may have the following rights regarding your personal data:
+• The right to access the data we hold about you
+• The right to request correction of inaccurate data
+• The right to request deletion of your data
+• The right to withdraw consent at any time
+• The right to lodge a complaint with a data protection authority
+
+8. Children's Privacy
+Our website is not intended for individuals under the age of 18. We do not knowingly collect personal information from minors. If we become aware that a minor has provided us with personal data, we will take steps to delete it promptly.
+
+9. Security
+We take reasonable technical and organizational measures to protect your personal information from unauthorized access, loss, or misuse. However, no method of transmission over the internet is 100% secure, and we cannot guarantee absolute security.
+
+10. Changes to This Policy
+We may update this Privacy Policy from time to time. Any changes will be posted on this page with a revised date. We encourage you to review this policy periodically to stay informed about how we protect your information.`;
+
+function LegalPage({ title, content, onBack }: { title: string; content: string; onBack: () => void }) {
+  return (
+    <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="max-w-4xl mx-auto px-4 mt-4">
+      <button onClick={onBack} className="flex items-center gap-1 text-[13px] text-[#86868b] hover:text-[#1d1d1f] mb-4 transition-colors">
+        <ArrowLeft className="w-4 h-4" /> Back
+      </button>
+      <h2 className="text-2xl font-bold tracking-tight text-[#1d1d1f] mb-1">{title}</h2>
+      <div className="bg-white rounded-2xl border border-gray-100 p-5 mt-4">
+        <div className="prose prose-sm max-w-none">
+          {content.split('\n\n').map((paragraph, i) => (
+            <p key={i} className="text-[13px] text-[#1d1d1f] leading-relaxed mb-4">{paragraph}</p>
+          ))}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── More View ──
+function MoreView() {
+  const [page, setPage] = useState<'menu' | 'about' | 'terms' | 'privacy'>('menu');
+
+  if (page === 'about') return <LegalPage title="About Us" content={ABOUT_US_CONTENT} onBack={() => setPage('menu')} />;
+  if (page === 'terms') return <LegalPage title="Terms of Use" content={TERMS_CONTENT} onBack={() => setPage('menu')} />;
+  if (page === 'privacy') return <LegalPage title="Privacy Policy" content={PRIVACY_CONTENT} onBack={() => setPage('menu')} />;
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 mt-4">
+      <h2 className="text-2xl font-bold tracking-tight text-[#1d1d1f] mb-1">More</h2>
+      <p className="text-[13px] text-[#86868b] mb-4">Settings and legal information</p>
+      <div className="space-y-2">
+        <button onClick={() => setPage('about')} className="w-full bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 hover:border-gray-300 transition-colors text-left">
+          <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center text-indigo-600">
+            <Info className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <p className="text-[14px] font-semibold text-[#1d1d1f]">About Us</p>
+            <p className="text-[11px] text-[#86868b]">Learn about Magic Betting Tips</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#86868b]" />
+        </button>
+        <button onClick={() => setPage('terms')} className="w-full bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 hover:border-gray-300 transition-colors text-left">
+          <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-amber-600">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <p className="text-[14px] font-semibold text-[#1d1d1f]">Terms of Use</p>
+            <p className="text-[11px] text-[#86868b]">Last updated: April 25, 2026</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#86868b]" />
+        </button>
+        <button onClick={() => setPage('privacy')} className="w-full bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 hover:border-gray-300 transition-colors text-left">
+          <div className="w-10 h-10 bg-green-100 rounded-xl flex items-center justify-center text-green-600">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <p className="text-[14px] font-semibold text-[#1d1d1f]">Privacy Policy</p>
+            <p className="text-[11px] text-[#86868b]">Last updated: April 25, 2026</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#86868b]" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Main Dashboard ──
+export default function Dashboard() {
+  const {
+    matches, loading, selectedMatch, selectMatch, eventLog,
+    activeSport, setActiveSport, activeTab, setActiveTab, viewMode, setViewMode,
+    liveCount, upcomingCount, recentCount, aiPredictions, apiStatus,
+    activeNav, setActiveNav, favorites, toggleFavorite, favMatches,
+    searchQuery, setSearchQuery, showSearch, setShowSearch, isFootball,
+    lastUpdated, isRefreshing, refresh,
+  } = useMatchData();
+
+  const [showSplash, setShowSplash] = useState(true);
+  const [showEventLog, setShowEventLog] = useState(false);
+
+  const sports = ['Football', 'Basketball', 'Tennis', 'Hockey', 'Baseball'];
+  const sportEmoji: Record<string, string> = {
+    Football: '⚽', Basketball: '🏀', Tennis: '🎾', Hockey: '🏒', Baseball: '⚾',
+  };
+  const tabs = ['1X2', 'Under/Over 2.5', '1X2 Live', 'Half Time', 'Corners'];
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+  const tabFilteredMatches = useMemo(() => {
+    if (activeTab === '1X2') return matches;
+    if (activeTab === 'Under/Over 2.5') return matches.filter((m) => m.pred === 'O2.5' || m.pred === 'U2.5');
+    if (activeTab === '1X2 Live') return matches.filter((m) => m.status === 'LIVE' || m.status === 'GOAL_EVENT');
+    if (activeTab === 'Half Time') return matches.filter((m) => m.status === 'HALFTIME');
+    return matches;
+  }, [matches, activeTab]);
+
+  return (
+    <>
+      <AnimatePresence>{showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}</AnimatePresence>
+      {!showSplash && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }} className="min-h-screen pb-24 bg-[#f5f5f7] text-[#1d1d1f]">
+          <AnimatePresence>{showSearch && <SearchOverlay query={searchQuery} onChange={setSearchQuery} onClose={() => { setShowSearch(false); setSearchQuery(''); }} />}</AnimatePresence>
+
+          {/* Header */}
+          <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-gray-200/50 shadow-sm">
+            <div className="flex justify-between items-center px-4 py-3 max-w-4xl mx-auto">
+              <button onClick={() => setActiveNav('home')} className="p-2 -ml-2 hover:bg-gray-100 rounded-full transition-colors"><Calendar className="w-5 h-5" /></button>
+              <div className="flex items-center gap-2">
+                <img src="/logo.png" alt="Magic" className="w-8 h-8 rounded-lg object-cover shadow-sm" />
+                <h1 className="text-[19px] font-semibold tracking-tight">Magic Analysis</h1>
+              </div>
+              <button onClick={() => setShowSearch(true)} className="p-2 -mr-2 hover:bg-gray-100 rounded-full transition-colors"><Search className="w-5 h-5" /></button>
+            </div>
+            {/* Sport Tabs */}
+            <nav className="overflow-x-auto whitespace-nowrap px-4 py-2 max-w-4xl mx-auto scrollbar-hide">
+              <div className="flex space-x-2">
+                {sports.map((sport) => (
+                  <button key={sport} onClick={() => setActiveSport(sport)}
+                    className={`flex items-center px-4 py-1.5 rounded-full text-[14px] font-medium transition-all duration-300 ${activeSport === sport ? 'bg-[#1d1d1f] text-white shadow-md' : 'bg-white text-[#86868b] border border-gray-200/60'}`}>
+                    <span className="mr-1.5 text-base">{sportEmoji[sport]}</span>{sport}
+                  </button>
+                ))}
+              </div>
+            </nav>
+          </header>
+
+          {/* MAIN CONTENT */}
+          {activeNav === 'home' && (
+            <>
+              {/* ── Coming Soon for non-football sports ── */}
+              {!isFootball && <ComingSoonOverlay sport={activeSport} />}
+
+              {/* ── Football: Full dashboard ── */}
+              {isFootball && (
+                <>
+                  <div className="max-w-4xl mx-auto px-4 mt-4">
+                    <div className="flex justify-between items-end mb-3">
+                      <div>
+                        <h2 className="text-2xl font-bold tracking-tight text-[#1d1d1f]">{viewMode === 'live' ? 'Live Matches' : viewMode === 'recent' ? 'Recent Matches' : 'Predictions'}</h2>
+                        <p className="text-[13px] font-medium text-[#86868b] uppercase tracking-wider mt-0.5">{today}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {apiStatus === 'sportmonks' && (
+                          <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200">
+                            <span className="relative flex h-1.5 w-1.5"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" /><span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-500" /></span>
+                            <span className="text-[9px] font-bold text-blue-600">FOREBET</span>
+                          </div>
+                        )}
+                        {liveCount > 0 && (
+                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-50 border border-green-200">
+                            <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" /></span>
+                            <span className="text-[11px] font-bold text-green-700">{liveCount} LIVE</span>
+                          </div>
+                        )}
+                        <button
+                          onClick={() => refresh()}
+                          disabled={isRefreshing}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 hover:bg-gray-100 transition-colors disabled:opacity-50"
+                          title="Refresh data"
+                        >
+                          <RefreshCw className={`w-3 h-3 text-gray-600 ${isRefreshing ? 'animate-spin' : ''}`} />
+                          <span className="text-[9px] font-medium text-gray-600">
+                            {lastUpdated ? new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                    {/* View Mode Tabs */}
+                    <div className="flex gap-2 mb-3">
+                      <button onClick={() => setViewMode('predictions')} className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all ${viewMode === 'predictions' ? 'bg-[#1d1d1f] text-white' : 'bg-white text-[#86868b] border border-gray-200'}`}>All</button>
+                      <button onClick={() => setViewMode('live')} className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all flex items-center gap-1 ${viewMode === 'live' ? 'bg-green-600 text-white' : 'bg-white text-[#86868b] border border-gray-200'}`}><Radio className="w-3 h-3" /> Live ({liveCount})</button>
+                      <button onClick={() => setViewMode('recent')} className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all flex items-center gap-1 ${viewMode === 'recent' ? 'bg-gray-800 text-white' : 'bg-white text-[#86868b] border border-gray-200'}`}><Trophy className="w-3 h-3" /> Recent ({recentCount})</button>
+                      <button onClick={() => setViewMode('ai')} className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all flex items-center gap-1 ${viewMode === 'ai' ? 'bg-indigo-600 text-white' : 'bg-white text-[#86868b] border border-gray-200'}`}><Zap className="w-3 h-3" /> AI</button>
+                    </div>
+                    {/* Prediction Type Tabs */}
+                    <div className="bg-gray-200/50 p-1 rounded-xl flex overflow-x-auto whitespace-nowrap mb-4 scrollbar-hide">
+                      {tabs.map((tab) => (
+                        <button key={tab} onClick={() => setActiveTab(tab)} className={`flex-1 px-4 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-300 ${activeTab === tab ? 'bg-white text-[#1d1d1f] shadow-sm' : 'text-[#86868b]'}`}>{tab}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {/* Stats Row */}
+                  <div className="max-w-4xl mx-auto px-4 mb-4">
+                    <div className="grid grid-cols-4 gap-2">
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-green-600 bg-green-50 border-green-200">
+                        <Radio className="w-3 h-3" /><span className="text-[10px] font-medium opacity-70">Live</span><span className="text-[12px] font-bold ml-auto">{liveCount}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-gray-600 bg-gray-50 border-gray-200">
+                        <Trophy className="w-3 h-3" /><span className="text-[10px] font-medium opacity-70">Recent</span><span className="text-[12px] font-bold ml-auto">{recentCount}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-blue-600 bg-blue-50 border-blue-200">
+                        <Clock className="w-3 h-3" /><span className="text-[10px] font-medium opacity-70">Soon</span><span className="text-[12px] font-bold ml-auto">{upcomingCount}</span>
+                      </div>
+                      <button onClick={() => setShowEventLog(!showEventLog)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 hover:border-gray-300 transition-colors">
+                        <Activity className="w-3 h-3 text-amber-600" /><span className="text-[10px] font-medium text-[#86868b]">Events</span>
+                        {eventLog.length > 0 && <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 rounded-full">{eventLog.length}</span>}
+                      </button>
+                    </div>
+                  </div>
+                  {/* Event Log */}
+                  <AnimatePresence>
+                    {showEventLog && eventLog.length > 0 && (
+                      <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="max-w-4xl mx-auto px-4 mb-4 overflow-hidden">
+                        <div className="bg-white rounded-2xl border border-gray-100 p-3 max-h-40 overflow-y-auto">
+                          {eventLog.slice(0, 10).map((evt, i) => (
+                            <div key={i} className="flex items-start gap-2 py-1 border-b border-gray-50 last:border-0">
+                              <Zap className="w-3 h-3 text-amber-500 shrink-0 mt-0.5" />
+                              <span className="text-[11px] text-[#1d1d1f]">{evt.text}</span>
+                              <span className="text-[9px] text-[#86868b] ml-auto shrink-0">{new Date(evt.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  {/* Prob % / Pred Column Header */}
+                  <div className="max-w-4xl mx-auto px-4 mb-1">
+                    <div className="flex items-center text-[10px] font-semibold text-[#86868b] uppercase tracking-wider">
+                      <div className="flex-1" />
+                      <div className="hidden sm:flex w-28 justify-around px-2 mr-3 shrink-0">
+                        <span className="text-center w-1/3">1</span>
+                        <span className="text-center w-1/3">X</span>
+                        <span className="text-center w-1/3">2</span>
+                      </div>
+                      <div className="w-8 text-center mr-3 shrink-0">Pred</div>
+                      <div className="w-16 text-center shrink-0">Score</div>
+                    </div>
+                  </div>
+                  {/* Match List */}
+                  <main className="max-w-4xl mx-auto px-4">
+                    {loading && <div className="flex flex-col items-center justify-center py-16"><div className="w-10 h-10 border-[3px] border-gray-200 border-t-[#1d1d1f] rounded-full animate-spin mb-4" /><p className="text-[13px] text-[#86868b] font-medium">Loading live data...</p></div>}
+                    {!loading && tabFilteredMatches.length === 0 && <div className="text-center py-16"><p className="text-[#86868b] text-sm">No matches found</p></div>}
+                    {!loading && tabFilteredMatches.map((match, index) => (
+                      <MatchCard key={match.id} match={match} index={index} aiPrediction={aiPredictions.get(match.id)} isFav={favorites.has(match.id)}
+                        onToggleFav={toggleFavorite} onClick={() => selectMatch(match.id)} />
+                    ))}
+                  </main>
+                </>
+              )}
+            </>
+          )}
+
+          {/* Other Nav Views */}
+          {activeNav === 'alerts' && <AlertsView events={eventLog} />}
+          {activeNav === 'favs' && <FavoritesView matches={favMatches} aiPredictions={aiPredictions} favorites={favorites} onToggleFav={toggleFavorite} onSelect={selectMatch} />}
+          {activeNav === 'more' && <MoreView />}
+
+          {/* Social Media Footer */}
+          <div className="max-w-4xl mx-auto px-4 mt-8 mb-2">
+            <div className="bg-white rounded-2xl border border-gray-100 p-4">
+              <p className="text-[11px] font-semibold text-[#86868b] uppercase tracking-wider text-center mb-3">Follow Us</p>
+              <div className="flex items-center justify-center gap-3 flex-wrap">
+                <a href="https://t.me/footballnisight" target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0088cc]/10 text-[#0088cc] hover:bg-[#0088cc]/20 transition-colors">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+                  <span className="text-[12px] font-semibold">Telegram</span>
+                </a>
+                <a href="https://x.com/tipsmagic30849" target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-100 text-gray-800 hover:bg-gray-200 transition-colors">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                  <span className="text-[12px] font-semibold">X</span>
+                </a>
+                <a href="https://www.threads.com/@magicbetting" target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-black text-white hover:bg-gray-800 transition-colors">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.29 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.59 12c.025 3.086.718 5.496 2.057 7.164 1.432 1.781 3.632 2.695 6.54 2.717 2.623-.021 4.58-.795 5.82-2.3 1.146-1.394 1.768-3.358 1.849-5.83l2.02.546c-.1 2.93-.884 5.31-2.332 7.074C17.906 23.06 15.395 23.972 12.186 24zM20.125 9.8c-.25-1.64-1.02-2.97-2.29-3.96-1.37-1.07-3.18-1.62-5.37-1.63-2.14.01-3.92.57-5.29 1.66-1.45 1.16-2.21 2.68-2.26 4.52v.01c.05 1.84.81 3.36 2.26 4.52 1.37 1.09 3.15 1.65 5.29 1.66 2.19-.01 4-.56 5.37-1.63 1.27-.99 2.04-2.32 2.29-3.96l2.05.555c-.33 2.15-1.35 3.84-3.04 5.16-1.78 1.4-4.04 2.11-6.71 2.12-2.61-.01-4.81-.73-6.53-2.13-1.82-1.48-2.74-3.37-2.74-5.62v-.01c0-2.25.92-4.14 2.74-5.62 1.72-1.4 3.92-2.12 6.53-2.13 2.67.01 4.93.72 6.71 2.12 1.69 1.32 2.71 3.01 3.04 5.16l-2.05.555z"/></svg>
+                  <span className="text-[12px] font-semibold">Threads</span>
+                </a>
+                <a href="https://www.instagram.com/magicbetting" target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 text-white hover:opacity-90 transition-opacity">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881z"/></svg>
+                  <span className="text-[12px] font-semibold">Instagram</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Nav */}
+          <div className="fixed bottom-0 w-full bg-white/80 backdrop-blur-xl border-t border-gray-200/50 flex justify-around items-center pt-2 pb-safe px-2 z-50">
+            <button onClick={() => setActiveNav('home')} className={`flex flex-col items-center py-1 ${activeNav === 'home' ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
+              <CheckCircle2 className="w-6 h-6 mb-0.5" /><span className="text-[10px] font-medium">Home</span>
+            </button>
+            <button onClick={() => setActiveNav('alerts')} className={`flex flex-col items-center py-1 relative ${activeNav === 'alerts' ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
+              <ShieldAlert className="w-6 h-6 mb-0.5" />
+              {eventLog.length > 0 && activeNav !== 'alerts' && <span className="absolute -top-0.5 right-1 w-2 h-2 bg-red-500 rounded-full" />}
+              <span className="text-[10px] font-medium">Alerts</span>
+            </button>
+            <button onClick={() => setActiveNav('favs')} className={`flex flex-col items-center py-1 relative ${activeNav === 'favs' ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
+              <Heart className="w-6 h-6 mb-0.5" />
+              {favorites.size > 0 && activeNav !== 'favs' && <span className="absolute -top-0.5 right-1 min-w-[14px] h-[14px] bg-red-500 rounded-full text-[8px] text-white flex items-center justify-center px-1">{favorites.size}</span>}
+              <span className="text-[10px] font-medium">Favs</span>
+            </button>
+            <button onClick={() => setActiveNav('more')} className={`flex flex-col items-center py-1 ${activeNav === 'more' ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
+              <Menu className="w-6 h-6 mb-0.5" /><span className="text-[10px] font-medium">More</span>
+            </button>
+          </div>
+
+          {/* Match Detail Modal */}
+          <AnimatePresence>
+            {selectedMatch && (
+              <MatchDetailModal match={selectedMatch} aiPrediction={aiPredictions.get(selectedMatch.id)}
+                isFav={favorites.has(selectedMatch.id)} onToggleFav={() => toggleFavorite(selectedMatch.id)} onClose={() => selectMatch(null)} />
+            )}
+          </AnimatePresence>
+        </motion.div>
+      )}
+    </>
+  );
+}
